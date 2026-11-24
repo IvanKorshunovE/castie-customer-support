@@ -1,3 +1,23 @@
 {
-  "targets": {}
+  "targets": {
+    "default": {
+      "resources": {
+        "runtimes": {
+          "CastieCustomerSupport": {
+            "runtimeId": "CastieCustomerSupport_CastieCustomerSupport-7Hz5N13ZYr",
+            "runtimeArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:runtime/CastieCustomerSupport_CastieCustomerSupport-7Hz5N13ZYr",
+            "roleArn": "arn:aws:iam::788159222367:role/AgentCore-CastieCustomerS-ApplicationAgentCastieCus-aWUihIcSdrQb"
+          }
+        },
+        "credentials": {
+          "CastieCustomerSupportOpenAI": {
+            "credentialProviderArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:token-vault/default/apikeycredentialprovider/CastieCustomerSupportOpenAI"
+          }
+        },
+        "stackName": "AgentCore-CastieCustomerSupport-default",
+        "identityKmsKeyArn": "arn:aws:kms:eu-central-1:788159222367:key/55cf219c-20e8-43d6-8a07-fcb139559ddf",
+        "deployHash": "2bfb6ee1bd9fd2bc"
+      }
+    }
+  }
 }

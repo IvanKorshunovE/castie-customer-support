@@ -7,10 +7,25 @@
     "agentcore:created-by": "agentcore-cli",
     "agentcore:project-name": "CastieCustomerSupport"
   },
-  "runtimes": [],
+  "runtimes": [
+    {
+      "name": "CastieCustomerSupport",
+      "build": "CodeZip",
+      "entrypoint": "main.py",
+      "codeLocation": "app/CastieCustomerSupport/",
+      "runtimeVersion": "PYTHON_3_14",
+      "networkMode": "PUBLIC",
+      "protocol": "HTTP"
+    }
+  ],
   "memories": [],
   "knowledgeBases": [],
-  "credentials": [],
+  "credentials": [
+    {
+      "authorizerType": "ApiKeyCredentialProvider",
+      "name": "CastieCustomerSupportOpenAI"
+    }
+  ],
   "evaluators": [],
   "onlineEvalConfigs": [],
   "agentCoreGateways": [],
