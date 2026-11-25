@@ -4,7 +4,7 @@ Stands in for the order-management, CRM and payment systems a production support
 agent would call. Deliberately in-memory and dependency-free: what this project
 demonstrates is the AgentCore wiring (Gateway -> Lambda -> Policy -> traces), not a CRM.
 
-Reserved order ids drive the failure scenarios required by requirement 6, so each
+Reserved id suffixes drive the failure scenarios required by requirement 6, so each
 failure mode is reproducible on demand and locatable in a trace.
 """
 
@@ -13,8 +13,16 @@ import time
 MAX_REFUND_USD = 1000
 
 
-class OrderNotFound(Exception):
-    """Well-formed order id, but no such order. A business outcome, not a fault."""
+class RecordNotFound(Exception):
+    """Well-formed id, but no such record. A business outcome, not a fault."""
+
+
+class OrderNotFound(RecordNotFound):
+    pass
+
+
+class CustomerNotFound(RecordNotFound):
+    pass
 
 
 ORDERS: dict[str, dict] = {
@@ -60,23 +68,61 @@ ORDERS: dict[str, dict] = {
 }
 
 
-def normalize_order_id(raw: object) -> str:
-    """'123', ' ord-123 ' -> 'ORD-123'. Raises ValueError on anything unusable."""
-    if not isinstance(raw, str) or not raw.strip():
-        raise ValueError("order_id must be a non-empty string")
-    candidate = raw.strip().upper()
-    return candidate if candidate.startswith("ORD-") else f"ORD-{candidate}"
+# Customers referenced by the orders above. CUST-1001 placed ORD-123 and ORD-777;
+# CUST-2002 placed the high-value ORD-900 that P5's refund-denial scenario uses.
+CUSTOMERS: dict[str, dict] = {
+    "CUST-1001": {
+        "customer_id": "CUST-1001",
+        "name": "Mara Lindqvist",
+        "email": "mara.lindqvist@example.com",
+        "tier": "GOLD",
+        "country": "SE",
+        "customer_since": "2023-04-02",
+        "lifetime_orders": 24,
+        "open_tickets": 1,
+    },
+    "CUST-2002": {
+        "customer_id": "CUST-2002",
+        "name": "Devrim Aslan",
+        "email": "devrim.aslan@example.com",
+        "tier": "STANDARD",
+        "country": "DE",
+        "customer_since": "2026-09-30",
+        "lifetime_orders": 2,
+        "open_tickets": 0,
+    },
+}
 
 
-def _inject_failure(order_id: str) -> None:
-    """Reserved ids that reproduce the failure modes requirement 6 asks us to trace.
+def _normalize_id(raw: object, prefix: str, field: str) -> str:
+    """'123', ' ord-123 ' -> 'ORD-123'. Raises ValueError on anything unusable.
 
-    ORD-404 needs no entry here -- it simply isn't in ORDERS, which is the
-    graceful-degradation path rather than a fault.
+    Models routinely pass the bare number from a customer's sentence ("order 123")
+    rather than the canonical id, so normalizing is load-bearing, not cosmetic.
     """
-    if order_id == "ORD-500":
-        raise RuntimeError("order-service responded HTTP 500 (injected)")
-    if order_id == "ORD-TIMEOUT":
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    candidate = raw.strip().upper()
+    return candidate if candidate.startswith(prefix) else f"{prefix}{candidate}"
+
+
+def normalize_order_id(raw: object) -> str:
+    return _normalize_id(raw, "ORD-", "order_id")
+
+
+def normalize_customer_id(raw: object) -> str:
+    return _normalize_id(raw, "CUST-", "customer_id")
+
+
+def _inject_failure(record_id: str) -> None:
+    """Reserved id suffixes reproducing the failure modes requirement 6 asks us to trace.
+
+    A `-404` suffix needs no entry here: those ids simply aren't in the stores, which is
+    the graceful-degradation path rather than a fault.
+    """
+    if record_id.endswith("-500"):
+        raise RuntimeError(f"upstream service responded HTTP 500 for {record_id} (injected)")
+    if record_id.endswith("-TIMEOUT"):
         time.sleep(120)  # exceeds the target's 30s timeout -> Lambda timeout
 
 
@@ -87,3 +133,12 @@ def get_order(raw_order_id: object) -> dict:
     if order is None:
         raise OrderNotFound(order_id)
     return dict(order)
+
+
+def get_customer(raw_customer_id: object) -> dict:
+    customer_id = normalize_customer_id(raw_customer_id)
+    _inject_failure(customer_id)
+    customer = CUSTOMERS.get(customer_id)
+    if customer is None:
+        raise CustomerNotFound(customer_id)
+    return dict(customer)

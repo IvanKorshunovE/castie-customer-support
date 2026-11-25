@@ -12,8 +12,12 @@ log = app.logger
 # Every business tool lives behind the AgentCore Gateway as a Lambda target and is
 # reached over MCP. Nothing is defined inline on purpose: a tool declared in this file
 # would bypass the gateway, and with it the Cedar policy engine that enforces the refund
-# limit. An empty list here means the gateway is not deployed yet -- the agent still
-# starts and can say so.
+# limit.
+#
+# An empty list means the gateway URL is not in deployed state yet; the agent still
+# starts, tool-less. A gateway that exists but is unreachable is a different story --
+# Strands connects eagerly inside Agent.__init__, so that raises and no agent is built
+# until the gateway is healthy again (not cached on failure, so the next invoke retries).
 tools = get_all_gateway_mcp_clients()
 
 # This prompt shapes tone and tool discipline. It is NOT the security control: the refund

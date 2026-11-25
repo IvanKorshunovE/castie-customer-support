@@ -64,6 +64,37 @@
               }
             }
           ]
+        },
+        {
+          "name": "GetCustomerInfo",
+          "targetType": "lambda",
+          "compute": {
+            "host": "Lambda",
+            "implementation": {
+              "language": "Python",
+              "path": "tools/support",
+              "handler": "customer_handler.handler"
+            },
+            "pythonVersion": "PYTHON_3_12",
+            "timeout": 30,
+            "memorySize": 256
+          },
+          "toolDefinitions": [
+            {
+              "name": "get_customer_info",
+              "description": "Look up a customer's account details by customer id: name, email, loyalty tier, country, how long they have been a customer, and their order and ticket counts. Use this when you need to know who a customer is or what tier they are on. Order ids do not work here -- call get_order_status first to find the customer_id attached to an order.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "customer_id": {
+                    "type": "string",
+                    "description": "Customer identifier, e.g. CUST-1001 or 1001"
+                  }
+                },
+                "required": ["customer_id"]
+              }
+            }
+          ]
         }
       ],
       "authorizerType": "AWS_IAM",
