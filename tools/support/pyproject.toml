@@ -1,0 +1,13 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "castie-support-tools"
+version = "0.1.0"
+description = "Business tools for the Castie Customer Support agent, exposed via AgentCore Gateway"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]

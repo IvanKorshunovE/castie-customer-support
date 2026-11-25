@@ -15,7 +15,7 @@ dependencies = [
     "mcp ~= 1.24.0",
     "openai >= 1.0.0",
     "strands-agents >= 1.15.0",
-    
+    "mcp-proxy-for-aws >= 1.1.0",
 ]
 
 [tool.hatch.build.targets.wheel]

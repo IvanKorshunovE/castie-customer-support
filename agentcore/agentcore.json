@@ -28,7 +28,49 @@
   ],
   "evaluators": [],
   "onlineEvalConfigs": [],
-  "agentCoreGateways": [],
+  "agentCoreGateways": [
+    {
+      "name": "CastieSupportGw",
+      "protocolType": "MCP",
+      "description": "Gateway for CastieSupportGw",
+      "targets": [
+        {
+          "name": "GetOrderStatus",
+          "targetType": "lambda",
+          "compute": {
+            "host": "Lambda",
+            "implementation": {
+              "language": "Python",
+              "path": "tools/support",
+              "handler": "order_handler.handler"
+            },
+            "pythonVersion": "PYTHON_3_12",
+            "timeout": 30,
+            "memorySize": 256
+          },
+          "toolDefinitions": [
+            {
+              "name": "get_order_status",
+              "description": "Look up the current status, carrier, ETA and any delay reason for a customer order. Use this whenever a customer asks where an order is, when it will arrive, or why it is late.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "order_id": {
+                    "type": "string",
+                    "description": "Order identifier, e.g. ORD-123 or 123"
+                  }
+                },
+                "required": ["order_id"]
+              }
+            }
+          ]
+        }
+      ],
+      "authorizerType": "AWS_IAM",
+      "enableSemanticSearch": true,
+      "exceptionLevel": "NONE"
+    }
+  ],
   "policyEngines": [],
   "configBundles": [],
   "abTests": [],
