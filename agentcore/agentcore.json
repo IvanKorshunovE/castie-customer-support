@@ -182,7 +182,22 @@
     {
       "name": "CastiePolicyEngine",
       "description": "Governs customer support agent tool access — refund limits and tool permissions",
-      "policies": []
+      "policies": [
+        {
+          "name": "AllowOrderLookup",
+          "statement": "permit (principal is AgentCore::OAuthUser, action == AgentCore::Action::\"GetOrderStatus___get_order_status\", resource == AgentCore::Gateway::\"arn:aws:bedrock-agentcore:eu-central-1:788159222367:gateway/castiecustomersupport-castiesupportgw-agz18d0iac\");",
+          "validationMode": "IGNORE_ALL_FINDINGS",
+          "enforcementMode": "ACTIVE",
+          "authorizationPhase": "INITIATE"
+        },
+        {
+          "name": "AllowCustomerLookup",
+          "statement": "permit (principal is AgentCore::OAuthUser, action == AgentCore::Action::\"GetCustomerInfo___get_customer_info\", resource == AgentCore::Gateway::\"arn:aws:bedrock-agentcore:eu-central-1:788159222367:gateway/castiecustomersupport-castiesupportgw-agz18d0iac\");",
+          "validationMode": "IGNORE_ALL_FINDINGS",
+          "enforcementMode": "ACTIVE",
+          "authorizationPhase": "INITIATE"
+        }
+      ]
     }
   ],
   "configBundles": [],
