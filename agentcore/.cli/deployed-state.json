@@ -13,7 +13,18 @@
           "CastieSupportGw": {
             "gatewayId": "castiecustomersupport-castiesupportgw-agz18d0iac",
             "gatewayArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:gateway/castiecustomersupport-castiesupportgw-agz18d0iac",
-            "gatewayUrl": "https://castiecustomersupport-castiesupportgw-agz18d0iac.gateway.bedrock-agentcore.eu-central-1.amazonaws.com"
+            "gatewayUrl": "https://castiecustomersupport-castiesupportgw-agz18d0iac.gateway.bedrock-agentcore.eu-central-1.amazonaws.com",
+            "targets": {
+              "GetOrderStatus": {
+                "targetId": "SCRZZLM01T"
+              },
+              "GetCustomerInfo": {
+                "targetId": "B6J6UUVGRD"
+              },
+              "RefundCustomer": {
+                "targetId": "A36DUDBFX5"
+              }
+            }
           }
         },
         "credentials": {
@@ -23,7 +34,7 @@
         },
         "stackName": "AgentCore-CastieCustomerSupport-default",
         "identityKmsKeyArn": "arn:aws:kms:eu-central-1:788159222367:key/55cf219c-20e8-43d6-8a07-fcb139559ddf",
-        "deployHash": "e087dd59c85dcdd9"
+        "deployHash": "45d06d3a687d582f"
       }
     }
   }
