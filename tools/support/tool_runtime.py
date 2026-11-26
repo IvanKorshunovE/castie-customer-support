@@ -16,10 +16,64 @@ destination.
 import functools
 import json
 import logging
+import random
 import time
+from typing import Callable, Sequence, TypeVar
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+T = TypeVar("T")
+
+
+def retry_with_backoff(
+    operation: Callable[[], T],
+    *,
+    retry_on: Sequence[type[BaseException]],
+    attempts: int = 3,
+    base_delay: float = 0.2,
+    label: str = "operation",
+) -> T:
+    """Run `operation`, retrying listed exceptions with exponential backoff and jitter.
+
+    Only the caller knows which failures are worth retrying, so `retry_on` is required
+    rather than defaulting to `Exception` -- retrying a validation error would just burn
+    the Lambda's budget and bury the real cause.
+
+    Full jitter (`random.uniform(0, delay)`) rather than a fixed sleep, so concurrent
+    containers recovering from the same upstream blip do not resynchronise onto it.
+
+    Delays stay far inside the 30s target timeout: 3 attempts at base 0.2 sleeps <0.6s
+    total. Raising `attempts` much further needs the target's `timeout` raised with it.
+    """
+    retry_on = tuple(retry_on)
+    last_exc: BaseException | None = None
+
+    for attempt in range(1, attempts + 1):
+        try:
+            return operation()
+        except retry_on as exc:
+            last_exc = exc
+            if attempt == attempts:
+                break
+            delay = random.uniform(0, base_delay * (2 ** (attempt - 1)))
+            logger.warning(json.dumps({
+                "msg": "retrying",
+                "label": label,
+                "attempt": attempt,
+                "of": attempts,
+                "sleep_s": round(delay, 3),
+                "error": f"{type(exc).__name__}: {exc}",
+            }))
+            time.sleep(delay)
+
+    logger.error(json.dumps({
+        "msg": "retries_exhausted",
+        "label": label,
+        "attempts": attempts,
+        "error": f"{type(last_exc).__name__}: {last_exc}",
+    }))
+    raise last_exc
 
 
 def tool_handler(tool_name: str):

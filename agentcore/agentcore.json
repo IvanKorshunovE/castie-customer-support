@@ -37,17 +37,6 @@
         {
           "name": "GetOrderStatus",
           "targetType": "lambda",
-          "compute": {
-            "host": "Lambda",
-            "implementation": {
-              "language": "Python",
-              "path": "tools/support",
-              "handler": "order_handler.handler"
-            },
-            "pythonVersion": "PYTHON_3_12",
-            "timeout": 30,
-            "memorySize": 256
-          },
           "toolDefinitions": [
             {
               "name": "get_order_status",
@@ -60,25 +49,27 @@
                     "description": "Order identifier, e.g. ORD-123 or 123"
                   }
                 },
-                "required": ["order_id"]
+                "required": [
+                  "order_id"
+                ]
               }
             }
-          ]
-        },
-        {
-          "name": "GetCustomerInfo",
-          "targetType": "lambda",
+          ],
           "compute": {
             "host": "Lambda",
             "implementation": {
               "language": "Python",
               "path": "tools/support",
-              "handler": "customer_handler.handler"
+              "handler": "order_handler.handler"
             },
             "pythonVersion": "PYTHON_3_12",
             "timeout": 30,
             "memorySize": 256
-          },
+          }
+        },
+        {
+          "name": "GetCustomerInfo",
+          "targetType": "lambda",
           "toolDefinitions": [
             {
               "name": "get_customer_info",
@@ -91,18 +82,110 @@
                     "description": "Customer identifier, e.g. CUST-1001 or 1001"
                   }
                 },
-                "required": ["customer_id"]
+                "required": [
+                  "customer_id"
+                ]
               }
             }
-          ]
+          ],
+          "compute": {
+            "host": "Lambda",
+            "implementation": {
+              "language": "Python",
+              "path": "tools/support",
+              "handler": "customer_handler.handler"
+            },
+            "pythonVersion": "PYTHON_3_12",
+            "timeout": 30,
+            "memorySize": 256
+          }
+        },
+        {
+          "name": "RefundCustomer",
+          "targetType": "lambda",
+          "toolDefinitions": [
+            {
+              "name": "refund_customer",
+              "description": "Issue a refund against an order. Returns a decision: ALLOW with a refund id, or DENY with a reason code. Always pass a stable idempotency_key for a given refund so that retrying a failed call cannot issue the refund twice; reuse the same key when retrying, and only use a new key for a genuinely different refund.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "order_id": {
+                    "type": "string",
+                    "description": "Order to refund, e.g. ORD-123 or 123"
+                  },
+                  "amount_usd": {
+                    "type": "number",
+                    "description": "Refund amount in US dollars. Must be positive."
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "description": "Stable identifier for this refund operation, e.g. operation-123. Reuse it verbatim when retrying. If omitted, a key is derived from the order and amount."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Short reason for the refund, recorded for audit."
+                  }
+                },
+                "required": [
+                  "order_id",
+                  "amount_usd"
+                ]
+              }
+            }
+          ],
+          "compute": {
+            "host": "Lambda",
+            "implementation": {
+              "language": "Python",
+              "path": "tools/support",
+              "handler": "refund_handler.handler"
+            },
+            "pythonVersion": "PYTHON_3_12",
+            "timeout": 30,
+            "memorySize": 256
+          }
         }
       ],
       "authorizerType": "AWS_IAM",
       "enableSemanticSearch": true,
-      "exceptionLevel": "NONE"
+      "exceptionLevel": "NONE",
+      "policyEngineConfiguration": {
+        "policyEngineName": "SupportPolicyEngine",
+        "mode": "ENFORCE"
+      }
     }
   ],
-  "policyEngines": [],
+  "policyEngines": [
+    {
+      "name": "SupportPolicyEngine",
+      "description": "Refund limits and tool permissions",
+      "policies": [
+        {
+          "name": "refund_limit_policy",
+          "description": "Allow refunds of 1000 dollars or less",
+          "statement": "permit(principal, action == AgentCore::Action::\"RefundCustomer___refund_customer\", resource == AgentCore::Gateway::\"arn:aws:bedrock-agentcore:eu-central-1:788159222367:gateway/castiecustomersupport-castiesupportgw-4cuc9qixia\") when { context.input.amount_usd.lessThanOrEqual(decimal(\"1000.0\")) };",
+          "validationMode": "FAIL_ON_ANY_FINDINGS",
+          "enforcementMode": "ACTIVE",
+          "authorizationPhase": "INITIATE"
+        },
+        {
+          "name": "allow_order_status",
+          "statement": "permit(principal, action == AgentCore::Action::\"GetOrderStatus___get_order_status\", resource == AgentCore::Gateway::\"arn:aws:bedrock-agentcore:eu-central-1:788159222367:gateway/castiecustomersupport-castiesupportgw-4cuc9qixia\");",
+          "validationMode": "IGNORE_ALL_FINDINGS",
+          "enforcementMode": "ACTIVE",
+          "authorizationPhase": "INITIATE"
+        },
+        {
+          "name": "allow_customer_info",
+          "statement": "permit(principal, action == AgentCore::Action::\"GetCustomerInfo___get_customer_info\", resource == AgentCore::Gateway::\"arn:aws:bedrock-agentcore:eu-central-1:788159222367:gateway/castiecustomersupport-castiesupportgw-4cuc9qixia\");",
+          "validationMode": "IGNORE_ALL_FINDINGS",
+          "enforcementMode": "ACTIVE",
+          "authorizationPhase": "INITIATE"
+        }
+      ]
+    }
+  ],
   "configBundles": [],
   "abTests": [],
   "harnesses": [],
