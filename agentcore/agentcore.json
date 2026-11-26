@@ -196,6 +196,13 @@
           "validationMode": "IGNORE_ALL_FINDINGS",
           "enforcementMode": "ACTIVE",
           "authorizationPhase": "INITIATE"
+        },
+        {
+          "name": "AllowRefundLimit",
+          "statement": "permit (principal, action == AgentCore::Action::\"RefundCustomer___refund_customer\", resource == AgentCore::Gateway::\"arn:aws:bedrock-agentcore:eu-central-1:788159222367:gateway/castiecustomersupport-castiesupportgw-agz18d0iac\")\nwhen {\n    context.input.amount_usd.lessThanOrEqual(decimal(\"1000.00\"))\n};",
+          "validationMode": "FAIL_ON_ANY_FINDINGS",
+          "enforcementMode": "ACTIVE",
+          "authorizationPhase": "INITIATE"
         }
       ]
     }

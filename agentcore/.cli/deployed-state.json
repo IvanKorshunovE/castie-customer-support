@@ -48,11 +48,16 @@
             "policyId": "AllowCustomerLookup-dwjt6166yg",
             "policyArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:policy-engine/CastieCustomerSupport_CastiePolicyEngine-tm7mccijep/policy/AllowCustomerLookup-dwjt6166yg",
             "engineName": "CastiePolicyEngine"
+          },
+          "CastiePolicyEngine/AllowRefundLimit": {
+            "policyId": "AllowRefundLimit-nt392qlw_m",
+            "policyArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:policy-engine/CastieCustomerSupport_CastiePolicyEngine-tm7mccijep/policy/AllowRefundLimit-nt392qlw_m",
+            "engineName": "CastiePolicyEngine"
           }
         },
         "stackName": "AgentCore-CastieCustomerSupport-default",
         "identityKmsKeyArn": "arn:aws:kms:eu-central-1:788159222367:key/55cf219c-20e8-43d6-8a07-fcb139559ddf",
-        "deployHash": "d398e35f48c6c85a"
+        "deployHash": "ebf1a8a235d7d460"
       }
     }
   }
