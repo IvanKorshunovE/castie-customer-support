@@ -15,7 +15,17 @@
       "codeLocation": "app/CastieCustomerSupport/",
       "runtimeVersion": "PYTHON_3_14",
       "networkMode": "PUBLIC",
-      "protocol": "HTTP"
+      "protocol": "HTTP",
+      "requestHeaderAllowlist": [
+        "Authorization"
+      ],
+      "authorizerType": "CUSTOM_JWT",
+      "authorizerConfiguration": {
+        "customJwtAuthorizer": {
+          "discoveryUrl": "https://cognito-idp.eu-central-1.amazonaws.com/eu-central-1_hha9nRGeS/.well-known/openid-configuration",
+          "allowedClients": ["COGNITO_CLIENT_ID", "76rgqn8gnn94m3mn0e369o5i2k"]
+        }
+      }
     }
   ],
   "memories": [],

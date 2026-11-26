@@ -5,6 +5,7 @@ from strands.agent.conversation_manager.null_conversation_manager import NullCon
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from model.load import load_model
 from mcp_client.client import get_all_gateway_mcp_clients
+import jwt
 
 app = BedrockAgentCoreApp()
 log = app.logger
@@ -123,13 +124,46 @@ def _extract_prompt(payload: dict):
     return prompt
 
 
+def extract_user_id(auth_header) -> str | None:
+    """Resolve the Memory actor_id from the JWT bearer token.
+
+    Use `sub` — the OIDC subject. It is stable, unique, and present in every
+    Cognito token. Do not key Memory on `username`: in a pool created with
+    UsernameAttributes=email (this workshop's pool), Cognito generates an
+    internal UUID and `username` merely mirrors `sub`; in a differently
+    configured pool it could be an email or a display name, which makes your
+    namespace depend on pool configuration instead of on identity. `email` is
+    only available from an ID token — an access token carries no such claim.
+    """
+    if auth_header and auth_header.startswith("Bearer "):
+        try:
+            token = auth_header.split(" ", 1)[1]
+            claims = jwt.decode(token, options={"verify_signature": False})
+            # Stable subject first; email only if an ID token was supplied.
+            user_id = claims.get("sub") or claims.get("email")
+            if user_id:
+                return user_id
+        except Exception as e:
+            log.warning(f"Failed to decode JWT for user_id: {e}")
+    else:
+        log.info(f"No Bearer token found. Auth header present: {auth_header is not None}")
+        raise Exception("No authorization header")
+
 
 @app.entrypoint
 async def invoke(payload, context):
-    log.info("Invoking Agent.....")
-
+    log.info("Invoking Agent...")
 
     session_id = getattr(context, 'session_id', 'default-session')
+    request_headers = context.request_headers or {}
+
+    auth_header = request_headers.get('Authorization', '')
+
+    if not auth_header:
+        raise Exception("No authorization header")
+
+    user_id = extract_user_id(auth_header)
+
     agent = get_or_create_agent(session_id)
 
     prompt = _extract_prompt(payload)
