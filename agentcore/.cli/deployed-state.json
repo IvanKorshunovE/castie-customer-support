@@ -32,9 +32,15 @@
             "credentialProviderArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:token-vault/default/apikeycredentialprovider/CastieCustomerSupportOpenAI"
           }
         },
+        "policyEngines": {
+          "CastiePolicyEngine": {
+            "policyEngineId": "CastieCustomerSupport_CastiePolicyEngine-tm7mccijep",
+            "policyEngineArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:policy-engine/CastieCustomerSupport_CastiePolicyEngine-tm7mccijep"
+          }
+        },
         "stackName": "AgentCore-CastieCustomerSupport-default",
         "identityKmsKeyArn": "arn:aws:kms:eu-central-1:788159222367:key/55cf219c-20e8-43d6-8a07-fcb139559ddf",
-        "deployHash": "45d06d3a687d582f"
+        "deployHash": "3214a5c42f3e617a"
       }
     }
   }

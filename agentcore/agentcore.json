@@ -171,10 +171,20 @@
         }
       },
       "enableSemanticSearch": true,
-      "exceptionLevel": "NONE"
+      "exceptionLevel": "NONE",
+      "policyEngineConfiguration": {
+        "policyEngineName": "CastiePolicyEngine",
+        "mode": "ENFORCE"
+      }
     }
   ],
-  "policyEngines": [],
+  "policyEngines": [
+    {
+      "name": "CastiePolicyEngine",
+      "description": "Governs customer support agent tool access — refund limits and tool permissions",
+      "policies": []
+    }
+  ],
   "configBundles": [],
   "abTests": [],
   "harnesses": [],
