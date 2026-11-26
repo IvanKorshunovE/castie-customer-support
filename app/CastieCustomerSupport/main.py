@@ -15,11 +15,8 @@ log = app.logger
 # would bypass the gateway, and with it the Cedar policy engine that enforces the refund
 # limit.
 #
-# An empty list means the gateway URL is not in deployed state yet; the agent still
-# starts, tool-less. A gateway that exists but is unreachable is a different story --
-# Strands connects eagerly inside Agent.__init__, so that raises and no agent is built
-# until the gateway is healthy again (not cached on failure, so the next invoke retries).
-tools = get_all_gateway_mcp_clients()
+# The tools can't be built here at import time: the gateway is CUSTOM_JWT, so the MCP
+# client carries the caller's bearer token, which only exists per request.
 
 # This prompt shapes tone and tool discipline. It is NOT the security control: the refund
 # limit is enforced by the Cedar policy engine on the gateway, which the model cannot
@@ -49,28 +46,31 @@ Be concise and specific. Lead with the answer, then the detail that supports it.
 def _make_conversation_manager():
     return NullConversationManager()
 
-# Reuses one Agent per session_id so each session keeps its own in-process
-# conversation history (best-effort; resets on cold start). The cache is bounded
-# to 128 sessions with LRU eviction (least-recently-used is dropped and its
+# Reuses one Agent per (session_id, caller token) so each session keeps its own
+# in-process conversation history (best-effort; resets on cold start). The token is
+# part of the key because the agent's MCP client is pinned to the Authorization header
+# it was built with, so a refreshed token needs a new client. The cache is bounded
+# to 128 entries with LRU eviction (least-recently-used is dropped and its
 # history reset) so a single process serving many sessions cannot leak history
 # between them or grow without limit. For durable history, attach a session manager.
 def agent_factory():
     cache = OrderedDict()
-    def get_or_create_agent(session_id):
-        if session_id in cache:
-            cache.move_to_end(session_id)
-            return cache[session_id]
+    def get_or_create_agent(session_id, auth_header):
+        key = (session_id, auth_header)
+        if key in cache:
+            cache.move_to_end(key)
+            return cache[key]
         if len(cache) >= 128:
             cache.popitem(last=False)
-        cache[session_id] = Agent(
+        cache[key] = Agent(
             model=load_model(),
             system_prompt=DEFAULT_SYSTEM_PROMPT,
-            tools=tools,
+            tools=get_all_gateway_mcp_clients(auth_header),
             conversation_manager=_make_conversation_manager(),
             hooks=[
             ],
         )
-        return cache[session_id]
+        return cache[key]
     return get_or_create_agent
 get_or_create_agent = agent_factory()
 
@@ -143,8 +143,10 @@ def extract_user_id(auth_header) -> str | None:
             user_id = claims.get("sub") or claims.get("email")
             if user_id:
                 return user_id
+            raise Exception("Bearer token carries neither 'sub' nor 'email'")
         except Exception as e:
             log.warning(f"Failed to decode JWT for user_id: {e}")
+            raise
     else:
         log.info(f"No Bearer token found. Auth header present: {auth_header is not None}")
         raise Exception("No authorization header")
@@ -164,7 +166,7 @@ async def invoke(payload, context):
 
     user_id = extract_user_id(auth_header)
 
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, auth_header)
 
     prompt = _extract_prompt(payload)
 

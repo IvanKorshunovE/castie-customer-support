@@ -9,24 +9,11 @@
             "roleArn": "arn:aws:iam::788159222367:role/AgentCore-CastieCustomerS-ApplicationAgentCastieCus-aWUihIcSdrQb"
           }
         },
-        "mcp": {
-          "gateways": {
-            "CastieSupportGw": {
-              "gatewayId": "castiecustomersupport-castiesupportgw-4cuc9qixia",
-              "gatewayArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:gateway/castiecustomersupport-castiesupportgw-4cuc9qixia",
-              "gatewayUrl": "https://castiecustomersupport-castiesupportgw-4cuc9qixia.gateway.bedrock-agentcore.eu-central-1.amazonaws.com/mcp",
-              "targets": {
-                "GetOrderStatus": {
-                  "targetId": "HDPCNQJUBO"
-                },
-                "GetCustomerInfo": {
-                  "targetId": "WFT415D41N"
-                },
-                "RefundCustomer": {
-                  "targetId": "6TEKE6UYHX"
-                }
-              }
-            }
+        "gateways": {
+          "CastieSupportGw": {
+            "gatewayId": "castiecustomersupport-castiesupportgw-agz18d0iac",
+            "gatewayArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:gateway/castiecustomersupport-castiesupportgw-agz18d0iac",
+            "gatewayUrl": "https://castiecustomersupport-castiesupportgw-agz18d0iac.gateway.bedrock-agentcore.eu-central-1.amazonaws.com"
           }
         },
         "credentials": {
@@ -34,32 +21,9 @@
             "credentialProviderArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:token-vault/default/apikeycredentialprovider/CastieCustomerSupportOpenAI"
           }
         },
-        "policyEngines": {
-          "SupportPolicyEngine": {
-            "policyEngineId": "CastieCustomerSupport_SupportPolicyEngine-qw6md1fmj4",
-            "policyEngineArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:policy-engine/CastieCustomerSupport_SupportPolicyEngine-qw6md1fmj4"
-          }
-        },
-        "policies": {
-          "SupportPolicyEngine/refund_limit_policy": {
-            "policyId": "refund_limit_policy-dkccjcfes_",
-            "policyArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:policy-engine/CastieCustomerSupport_SupportPolicyEngine-qw6md1fmj4/policy/refund_limit_policy-dkccjcfes_",
-            "engineName": "SupportPolicyEngine"
-          },
-          "SupportPolicyEngine/allow_order_status": {
-            "policyId": "allow_order_status-1t8bzusf1o",
-            "policyArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:policy-engine/CastieCustomerSupport_SupportPolicyEngine-qw6md1fmj4/policy/allow_order_status-1t8bzusf1o",
-            "engineName": "SupportPolicyEngine"
-          },
-          "SupportPolicyEngine/allow_customer_info": {
-            "policyId": "allow_customer_info-zihebivwdg",
-            "policyArn": "arn:aws:bedrock-agentcore:eu-central-1:788159222367:policy-engine/CastieCustomerSupport_SupportPolicyEngine-qw6md1fmj4/policy/allow_customer_info-zihebivwdg",
-            "engineName": "SupportPolicyEngine"
-          }
-        },
         "stackName": "AgentCore-CastieCustomerSupport-default",
         "identityKmsKeyArn": "arn:aws:kms:eu-central-1:788159222367:key/55cf219c-20e8-43d6-8a07-fcb139559ddf",
-        "deployHash": "bd33db7a10801087"
+        "deployHash": "e087dd59c85dcdd9"
       }
     }
   }
