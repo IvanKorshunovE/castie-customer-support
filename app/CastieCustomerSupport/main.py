@@ -5,6 +5,7 @@ from strands.agent.conversation_manager.null_conversation_manager import NullCon
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from model.load import load_model
 from mcp_client.client import get_all_gateway_mcp_clients
+from agent_hooks import IdempotencyKeyInjector
 import jwt
 
 app = BedrockAgentCoreApp()
@@ -67,8 +68,10 @@ def agent_factory():
             system_prompt=DEFAULT_SYSTEM_PROMPT,
             tools=get_all_gateway_mcp_clients(auth_header),
             conversation_manager=_make_conversation_manager(),
-            hooks=[
-            ],
+            # The refund idempotency key is minted here, from the tool call's own
+            # toolUseId, instead of being whatever the model typed into the arguments.
+            # See agent_hooks/idempotency.py for why that distinction is load-bearing.
+            hooks=[IdempotencyKeyInjector()],
         )
         return cache[key]
     return get_or_create_agent

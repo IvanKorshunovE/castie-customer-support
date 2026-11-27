@@ -77,7 +77,20 @@
             },
             "pythonVersion": "PYTHON_3_12",
             "timeout": 30,
-            "memorySize": 256
+            "memorySize": 256,
+            "iamPolicy": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "ReadOrders",
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem"
+                  ],
+                  "Resource": "arn:aws:dynamodb:eu-central-1:788159222367:table/castie-orders"
+                }
+              ]
+            }
           }
         },
         {
@@ -119,7 +132,7 @@
           "toolDefinitions": [
             {
               "name": "refund_customer",
-              "description": "Issue a refund against an order. Returns a decision: ALLOW with a refund id, or DENY with a reason code. Always pass a stable idempotency_key for a given refund so that retrying a failed call cannot issue the refund twice; reuse the same key when retrying, and only use a new key for a genuinely different refund.",
+              "description": "Issue a refund against an order. Returns a decision: ALLOW with a refund id, DENY with a reason code, or PENDING when this same refund is already being processed -- on PENDING, tell the customer it is in progress and do not call this tool again for it. Do not set idempotency_key: the runtime assigns it, and any value supplied here is discarded.",
               "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -133,7 +146,7 @@
                   },
                   "idempotency_key": {
                     "type": "string",
-                    "description": "Stable identifier for this refund operation, e.g. operation-123. Reuse it verbatim when retrying. If omitted, a key is derived from the order and amount."
+                    "description": "Assigned by the runtime, which substitutes the tool call id before the request leaves the agent. Leave it unset; a value supplied here is overridden and logged. Direct (non-agent) callers of this gateway should pass a stable per-operation value such as operation-123 and reuse it verbatim when retrying."
                   },
                   "reason": {
                     "type": "string",
@@ -156,7 +169,30 @@
             },
             "pythonVersion": "PYTHON_3_12",
             "timeout": 30,
-            "memorySize": 256
+            "memorySize": 256,
+            "iamPolicy": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "RefundIdempotencyLedger",
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:PutItem",
+                    "dynamodb:GetItem",
+                    "dynamodb:UpdateItem"
+                  ],
+                  "Resource": "arn:aws:dynamodb:eu-central-1:788159222367:table/castie-refund-idempotency"
+                },
+                {
+                  "Sid": "ReadOrders",
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem"
+                  ],
+                  "Resource": "arn:aws:dynamodb:eu-central-1:788159222367:table/castie-orders"
+                }
+              ]
+            }
           }
         }
       ],
