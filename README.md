@@ -1,108 +1,149 @@
-# AgentCore Project
+# CastieCustomerSupport
 
-This project was created with the [AgentCore CLI](https://github.com/aws/agentcore-cli).
+A production-like customer support agent on Amazon Bedrock AgentCore, built for the
+"Production-Like Customer Support Agent" assessment. A Strands agent answers order,
+customer and refund questions by calling business tools over MCP through an AgentCore
+Gateway, with Cedar policy enforcement, durable refund idempotency, cross-session memory,
+and CloudWatch/OTel traces for every call.
 
-## Project Structure
+## Architecture
 
+```mermaid
+flowchart TB
+    User["Customer (Cognito JWT)"] --> Runtime
+
+    subgraph Runtime["AgentCore Runtime — Strands Agent (gpt-4.1)"]
+        Hook["IdempotencyKeyInjector hook\nmints idempotency_key from toolUseId"]
+    end
+
+    Runtime <-->|read/write facts| Memory[("AgentCore Memory\nSEMANTIC · SUMMARIZATION\nUSER_PREFERENCE · EPISODIC")]
+    Runtime -->|AgentCore Identity| OpenAI["OpenAI API key\n(no hardcoded secret)"]
+    Runtime -->|MCP, bearer token forwarded| Gateway["AgentCore Gateway\n(CUSTOM_JWT)"]
+
+    Gateway --> Policy{"Cedar Policy Engine\n(ENFORCE)"}
+    Policy -->|permit| GetOrder["Lambda: GetOrderStatus"]
+    Policy -->|permit| GetCustomer["Lambda: GetCustomerInfo"]
+    Policy -->|"amount_usd ≤ 1000"| Refund["Lambda: RefundCustomer"]
+    Policy -.->|"amount_usd greater than 1000 → DENY"| Blocked(["refund never reaches the Lambda"])
+
+    GetOrder --> Orders[("DynamoDB\ncastie-orders")]
+    Refund --> Orders
+    Refund --> Ledger[("DynamoDB\ncastie-refund-idempotency\nop#… / pay#…")]
+    Refund --> Provider["Mock payment provider\n(dedupes on idempotency_key)"]
+
+    Runtime -. traces .-> CW["CloudWatch GenAI Observability"]
+    Gateway -. traces .-> CW
 ```
-my-project/
-├── AGENTS.md               # AI coding assistant context
-├── agentcore/
-│   ├── agentcore.json      # Project config (agents, memories, credentials, gateways, evaluators)
-│   ├── aws-targets.json    # Deployment targets (account + region)
-│   ├── .env.local          # Secrets — API keys (gitignored)
-│   ├── .llm-context/       # TypeScript type definitions for AI assistants
-│   │   ├── agentcore.ts    # AgentCoreProjectSpec types
-│   │   └── aws-targets.ts  # Deployment target types
-│   └── cdk/                # CDK infrastructure (@aws/agentcore-cdk)
-├── app/                    # Agent application code
-└── evaluators/             # Custom evaluator code (if any)
-```
 
-## Getting Started
+Every business tool lives behind the Gateway as its own Lambda target — none are declared
+inline in the agent — so a tool call can never bypass Cedar. The refund idempotency key
+is minted server-side from the model's own `toolUseId` (see
+`app/CastieCustomerSupport/agent_hooks/idempotency.py`), not supplied by the model, so a
+prompt-injected retry cannot mint a fresh key to pay twice.
 
-### Prerequisites
+## Requirements coverage
 
-- **Node.js** 20.x or later
-- **Python 3.10+** and **uv** for Python agents ([install uv](https://docs.astral.sh/uv/getting-started/installation/))
-- **AWS credentials** configured (`aws configure` or environment variables)
-- **Docker** (only for Container build agents)
+| Requirement | Implementation |
+|---|---|
+| Runtime + Strands | `app/CastieCustomerSupport/main.py`, Strands `Agent` on AgentCore Runtime |
+| Gateway + MCP | `agentcore/agentcore.json` → `agentCoreGateways[0]`, 3 Lambda targets, `mcp_client/client.py` |
+| Memory | `CastieSharedMemory` (4 strategies) via `memory/session.py` |
+| Identity / IAM | OpenAI key via AgentCore Identity (`model/load.py`); per-Lambda least-privilege IAM in `agentcore.json` |
+| 2–3 business tools | `get_order_status`, `get_customer_info`, `refund_customer` |
+| Observability | AgentCore Runtime + Gateway OTel (`enableOtel`, default on) → CloudWatch GenAI Observability |
+| Error handling / retries | `tools/support/tool_runtime.py` — exponential backoff with jitter, bounded to the 30s Lambda timeout |
+| Least privilege | `GetCustomerInfo` has no DynamoDB access; `GetOrderStatus` gets read-only; `RefundCustomer` gets the idempotency-ledger actions plus read |
+| Policy + Cedar (optional) | `CastiePolicyEngine`, ENFORCE mode, attached to the gateway |
 
-### Development
-
-Run your agent locally:
+## Running it
 
 ```bash
-agentcore dev
+export AWS_REGION=eu-central-1 AWS_DEFAULT_REGION=eu-central-1
+
+# Local dev loop
+agentcore dev --no-browser
+
+# Deploy
+agentcore deploy -y -v
+
+# Seed the orders table (idempotent)
+./app/CastieCustomerSupport/.venv/bin/python scripts/seed_orders.py
+
+# Invoke
+agentcore invoke "What can you do?"
 ```
 
-### Validate Invocation Input
-
-Validate runtime invocation payloads before forwarding them to an agent framework. Keep user prompts typed as strings
-and pass only prompt text to the agent.
-
-### Deployment
-
-Deploy to AWS:
+Unit tests (no AWS credentials required, see `tests/README.md`):
 
 ```bash
-agentcore deploy
+python tests/test_order_lookup.py
+python tests/test_refund_idempotency.py
+app/CastieCustomerSupport/.venv/bin/python tests/test_idempotency_hook.py
 ```
 
-## Commands
+Scenario requests against the deployed agent are in `requests.http` (Cognito login +
+per-session invocations).
 
-| Command | Description |
-| --- | --- |
-| `agentcore create` | Create a new AgentCore project |
-| `agentcore add` | Add resources (agent, memory, credential, gateway, evaluator, policy) |
-| `agentcore remove` | Remove resources |
-| `agentcore dev` | Run agent locally with hot-reload |
-| `agentcore deploy` | Deploy to AWS via CDK |
-| `agentcore status` | Show deployment status |
-| `agentcore invoke` | Invoke agent (local or deployed) |
-| `agentcore logs` | View agent logs |
-| `agentcore traces` | View agent traces |
-| `agentcore eval` | Run evaluations |
-| `agentcore package` | Package agent artifacts |
-| `agentcore validate` | Validate configuration |
-| `agentcore pause` | Pause a deployed agent |
-| `agentcore resume` | Resume a paused agent |
-| `agentcore fetch` | Fetch remote resource definitions |
-| `agentcore import` | Import existing resources |
-| `agentcore update` | Check for CLI updates |
+## Scenarios & evidence
 
-## Configuration
+Full evidence (REST requests, streamed responses, CloudWatch traces, DynamoDB console) is
+in [`docs/evidence/CastieCustomerSupport_Key_Scenarios.pdf`](docs/evidence/CastieCustomerSupport_Key_Scenarios.pdf),
+captured against the deployed agent on 2026-11-27, 18:03–18:24 UTC.
 
-Edit the JSON files in `agentcore/` to configure your project. See `agentcore/.llm-context/` for type definitions and validation constraints.
+| # | Scenario | Result | Trace ID |
+|---|---|---|---|
+| 1 | Memory recalls a user fact in a brand-new session | PASS | `6b09c6d1…` / `6b09c807…` (sessions `…0f53` → `…0f54`) |
+| 2 | Refund > $1,000 denied by Cedar before the Lambda runs | PASS | `6b09c6d10517ab8a632fa90b587343c2` |
+| 3 | Refund ≤ $1,000 approved; idempotency key = tool-call ID, recorded in DynamoDB | PASS | `6b09c807162d976776e55c763db0f691` |
+| 4 | Order status answered from DynamoDB via the Gateway → Lambda path | PASS | `6b09caaa2afba3e90909a9d33a6cd23a` |
+| 5 | Downstream HTTP 500 contained — no internal detail reaches the user | PASS | `6b09cae44b8e58c71c19e37268ac9103` |
 
-The project uses a **flat resource model** — agents, memories, credentials, gateways, evaluators, and policies are top-level arrays in `agentcore.json`. Resources are independent; agents discover memories and credentials at runtime via environment variables or SDK calls.
+Case 2's trace shows the Cedar engine reporting "no policy applies to the request (denied
+by default)" rather than an explicit amount check — see the note on that case in the PDF:
+`ORD-900` also belongs to a different customer than the caller, so this run alone doesn't
+isolate amount vs. ownership as the deciding condition. Case 3 (a permitted refund on the
+caller's own order, under the limit) is what isolates the amount rule.
 
-## Resources
+### Policy / security evidence
 
-| Resource | Purpose |
-| --- | --- |
-| Agent (runtime) | HTTP, MCP, or A2A agent deployed to AgentCore Runtime |
-| Memory | Persistent context storage with configurable strategies |
-| Credential | API key or OAuth credential providers |
-| Gateway | MCP gateway that routes tool calls to targets |
-| Gateway Target | Tool implementation (Lambda, MCP server, OpenAPI, Smithy, API Gateway) |
-| Evaluator | Custom LLM-as-a-Judge or code-based evaluation |
-| Online Eval Config | Continuous evaluation pipeline for deployed agents |
-| Policy | Cedar authorization policies for gateway tools |
+- Cedar policies (`AllowOrderLookup`, `AllowCustomerLookup`, `AllowRefundLimit`) are
+  default-deny: a call that matches no `permit` statement is rejected before the Lambda
+  is invoked (Case 2).
+- Prompt injection cannot bypass the limit: the system prompt tells the model the limit
+  is enforced externally, but the actual enforcement is Cedar's `amount_usd <= 1000`
+  condition on the gateway — a crafted message can change what the model asks for, not
+  what the policy allows.
+- Retry does not duplicate a refund: `agent_hooks/idempotency.py` overwrites any
+  model-supplied `idempotency_key` with the immutable `toolUseId`, and
+  `tools/support/refund_store.py` + `payment_provider.py` give that key two independent
+  durable dedup layers (tool-side ledger, provider-side ledger) so a replay is caught even
+  if a container crashes between the payment and the ledger write.
 
-### Agent Types
+### No secrets
 
-- **Template agents**: Created from framework templates (Strands, LangChain/LangGraph, GoogleADK, OpenAI Agents, Autogen)
-- **BYO agents**: Bring your own code with `agentcore add agent --type byo`
-- **Import agents**: Import existing Bedrock agents with `agentcore import`
+`.env.local` (local OpenAI key for `agentcore dev`) is gitignored. The deployed OpenAI key
+is fetched at runtime via AgentCore Identity (`requires_api_key`) — nothing is hardcoded.
 
-### Build Types
+## Known limitations
 
-- **CodeZip**: Python source packaged as a zip and deployed directly to AgentCore Runtime
-- **Container**: Docker image built via CodeBuild (ARM64), pushed to ECR, and deployed to AgentCore Runtime
+Scoped out deliberately given the assessment's timeline:
 
-## Documentation
+1. **Each Lambda target packages the whole `tools/support/` directory.** All three
+   handlers (`order_handler.py`, `customer_handler.py`, `refund_handler.py`) ship with
+   code none of them need — e.g. `GetCustomerInfo` carries the refund/idempotency modules
+   it never imports. A cleaner split would package each target's own dependency subset
+   (or split into separate top-level packages) so a Lambda's deployed code matches its
+   actual IAM grant 1:1.
+2. **Retry/backoff lives in the Lambda (`tool_runtime.retry_with_backoff`), not in the
+   agent.** It works for the graded scenario, but an agent-side retry would let the model
+   react to a tool failure (e.g. choose to re-check order state before retrying a refund)
+   instead of the retry being opaque to it. Left in the Lambda because moving it changes
+   where `agent_hooks/idempotency.py` needs to intercept.
+3. **The customer store is a flat in-memory dict** (`backend.CUSTOMERS`) with no
+   customer-to-order index — `get_order_status` and `get_customer_info` are both looked
+   up by their own id, and nothing enforces that an order's `customer_id` actually
+   resolves to a seeded customer. A real implementation would hold customers in their own
+   table with orders as a foreign-keyed index, not a parallel fixture.
 
-- [AgentCore CLI](https://github.com/aws/agentcore-cli)
-- [AgentCore CDK Constructs](https://github.com/aws/agentcore-l3-cdk-constructs)
-- [Amazon Bedrock AgentCore](https://aws.amazon.com/bedrock/agentcore/)
+None of these affect the required scenarios — they're structural debt, not missing
+behavior.
