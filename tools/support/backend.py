@@ -19,6 +19,8 @@ being fixtures, still use reserved id suffixes -- see `_inject_customer_fault`.
 """
 
 import hashlib
+import json
+import logging
 import math
 import time
 from datetime import datetime, timezone
@@ -27,6 +29,8 @@ import order_store
 from payment_provider import PROVIDER, TransientUpstreamError
 from refund_store import STORE
 from tool_runtime import retry_with_backoff
+
+logger = logging.getLogger()
 
 class RecordNotFound(Exception):
     """Well-formed id, but no such record. A business outcome, not a fault."""
@@ -228,6 +232,22 @@ def refund_customer(
         key = idempotency_key.strip()
     else:
         key = _derive_idempotency_key(order_id, amount)
+        # Loud on purpose. An agent-originated call always carries a key -- the runtime
+        # hook substitutes the tool call id before the request is sent -- so reaching
+        # this branch means either a direct gateway caller (legitimate, if unusual) or
+        # that the hook has stopped firing. It silently stopped firing once already,
+        # and this fallback is exactly what made that look healthy: refunds kept
+        # working, on a weaker key, with nothing in the logs to say so.
+        logger.warning(json.dumps({
+            "msg": "derived_idempotency_key_fallback",
+            "order_id": order_id,
+            "idempotency_key": key,
+            "detail": (
+                "no idempotency_key supplied; derived one from order and amount. "
+                "Expected only for direct gateway callers -- if this came from the "
+                "agent, IdempotencyKeyInjector is not firing."
+            ),
+        }))
 
     # Layer 1: claim the key before any money moves. An already-completed key replays
     # here and never reaches the provider; a live reservation raises RefundInProgress.
