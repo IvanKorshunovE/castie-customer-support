@@ -4,6 +4,7 @@ from strands import Agent
 from strands.agent.conversation_manager.null_conversation_manager import NullConversationManager
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from model.load import load_model
+from memory.session import get_memory_session_manager
 from mcp_client.client import get_all_gateway_mcp_clients
 from agent_hooks import IdempotencyKeyInjector
 import jwt
@@ -43,10 +44,6 @@ Ground rules:
 Be concise and specific. Lead with the answer, then the detail that supports it.
 """
 
-
-def _make_conversation_manager():
-    return NullConversationManager()
-
 # Reuses one Agent per (session_id, caller token) so each session keeps its own
 # in-process conversation history (best-effort; resets on cold start). The token is
 # part of the key because the agent's MCP client is pinned to the Authorization header
@@ -56,18 +53,21 @@ def _make_conversation_manager():
 # between them or grow without limit. For durable history, attach a session manager.
 def agent_factory():
     cache = OrderedDict()
-    def get_or_create_agent(session_id, auth_header):
+    def get_or_create_agent(session_id, user_id, auth_header):
         key = (session_id, auth_header)
         if key in cache:
             cache.move_to_end(key)
             return cache[key]
         if len(cache) >= 128:
             cache.popitem(last=False)
+
+        session_manager = get_memory_session_manager(session_id, user_id)
+
         cache[key] = Agent(
             model=load_model(),
             system_prompt=DEFAULT_SYSTEM_PROMPT,
             tools=get_all_gateway_mcp_clients(auth_header),
-            conversation_manager=_make_conversation_manager(),
+            session_manager=session_manager,
             # The refund idempotency key is minted here, from the tool call's own
             # toolUseId, instead of being whatever the model typed into the arguments.
             # See agent_hooks/idempotency.py for why that distinction is load-bearing.
@@ -169,7 +169,7 @@ async def invoke(payload, context):
 
     user_id = extract_user_id(auth_header)
 
-    agent = get_or_create_agent(session_id, auth_header)
+    agent = get_or_create_agent(session_id, user_id, auth_header)
 
     prompt = _extract_prompt(payload)
 
