@@ -1,29 +1,12 @@
-"""Mock payment provider -- layer 2 of two, and the one that actually guarantees once.
+"""Mock payment provider -- layer 2 of two, standing in for Stripe. Honours an
+idempotency key: the same key twice moves money once.
 
-Stands in for Stripe. The only behaviour modelled in any depth is the one that matters
-here: a provider that honours an idempotency key. Send the same key twice and the second
-call does not move money, it returns the first call's result.
-
-Why this layer is the decisive one
-----------------------------------
-refund_store.py closes the ordinary cases -- a double-click, a redelivered call, two
-concurrent containers. What it cannot close on its own is a container dying *after* the
-payment and *before* its own record is written. At that instant the only system that
-knows money moved is the provider. So the key is pushed out to it, and recovery stops
-depending on our bookkeeping surviving the crash:
-
-    attempt 1: reserve -> POST /refunds (key K) -> money moves -> <container killed>
-    attempt 2: reclaim  -> POST /refunds (key K) -> provider replies "already done"
-
-A real integration gets this by passing `idempotency_key` to the provider's API. There is
-no real API here, so the mock has to own a ledger to have the property worth modelling --
-and that ledger is durable for the same reason: a process-local set would forget across
-the very cold start this layer exists to survive. In production this table does not exist
-on our side at all; it is the provider's.
-
-Note the asymmetry with refund_store.py: the provider needs only *one* conditional write,
-not two, because its side effect and its record are the same write. Ours cannot be,
-because our side effect is a network call to somebody else.
+refund_store.py closes the ordinary retry cases but can't survive a container dying
+*after* the payment and *before* its own record is written -- at that instant only the
+provider knows money moved. Pushing the key out to it (as a real integration would) means
+recovery no longer depends on our bookkeeping surviving the crash. Unlike refund_store.py
+this needs only one conditional write, since the side effect and the record are the same
+write; in production this table is the provider's, not ours.
 """
 
 import hashlib
@@ -46,14 +29,10 @@ class TransientUpstreamError(RuntimeError):
     """The provider was briefly unavailable. Retryable."""
 
 
-# A flaky operation fails this many times before succeeding, so the exponential-backoff
-# path in tool_runtime.retry_with_backoff is reproducible on demand (requirement 5).
-# Which operations are flaky is decided by the caller, not here -- see `create_refund`.
+# Fails this many times before succeeding, so the backoff path (req. 5) is reproducible.
 _FLAKY_ATTEMPTS_BEFORE_SUCCESS = 2
 
-# Attempt counter for the injected flakiness only. Deliberately process-local: it is test
-# scaffolding, not state, and all the retries it drives happen inside one invocation.
-_ATTEMPTS: dict[str, int] = {}
+_ATTEMPTS: dict[str, int] = {}  # test scaffolding, process-local on purpose
 
 
 def _pk(key: str) -> str:
@@ -86,25 +65,15 @@ class MockPaymentProvider:
         *,
         flaky: bool = False,
     ) -> tuple[str, bool]:
-        """Refund `amount_usd` against `order_id`. Returns `(refund_id, cached)`.
-
-        `cached` is True when this key had already been charged, meaning no money moved
-        on this call. It is the evidence that the backstop fired, and it is carried all
-        the way out to the tool response rather than being swallowed here.
-
-        `flaky` asks for the injected 503s that exercise the backoff path. The caller
-        passes it from the order's `fault` attribute: a provider has no business knowing
-        which order ids are reserved for testing, and keeping that knowledge out of here
-        is what lets the fault live in the orders table instead of in this module.
-        """
+        """Refund `amount_usd` against `order_id`. Returns `(refund_id, cached)`; `cached`
+        is True when the key was already charged, so no money moved on this call. `flaky`
+        comes from the order's `fault` attribute, not decided here."""
         if flaky:
             _inject_transient_failure(idempotency_key)
 
         now = now_epoch()
         refund_id = _refund_id(order_id, idempotency_key)
         try:
-            # The charge and its record are one atomic write, so there is no window in
-            # which money has moved and the provider does not know it.
             table().put_item(
                 Item={
                     "pk": _pk(idempotency_key),
@@ -135,10 +104,8 @@ class MockPaymentProvider:
             Key={"pk": _pk(idempotency_key)}, ConsistentRead=True
         ).get("Item")
         if item is None:
-            # Same reasoning as refund_store._existing: the condition failed, so the key
-            # was charged; a missing item can only be TTL expiry landing in the gap.
-            # Reporting it as transient gets the caller a retry rather than a double
-            # charge off an unexplained absence.
+            # Same reasoning as refund_store._existing: report as transient rather than
+            # risk a double charge off an unexplained absence.
             raise TransientUpstreamError(
                 f"provider ledger entry for {idempotency_key} vanished mid-read"
             )

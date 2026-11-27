@@ -12,18 +12,11 @@ import jwt
 app = BedrockAgentCoreApp()
 log = app.logger
 
-# Every business tool lives behind the AgentCore Gateway as a Lambda target and is
-# reached over MCP. Nothing is defined inline on purpose: a tool declared in this file
-# would bypass the gateway, and with it the Cedar policy engine that enforces the refund
-# limit.
-#
-# The tools can't be built here at import time: the gateway is CUSTOM_JWT, so the MCP
-# client carries the caller's bearer token, which only exists per request.
+# Tools live behind the Gateway (Cedar-enforced), not inline here. Built per-request,
+# not at import time, since the gateway is CUSTOM_JWT and needs the caller's bearer token.
 
-# This prompt shapes tone and tool discipline. It is NOT the security control: the refund
-# limit is enforced by the Cedar policy engine on the gateway, which the model cannot
-# reach or argue with. Anything here could be talked around by a crafted message, which
-# is exactly why the authorization decision does not live in this string.
+# Tone/discipline only -- NOT the security control. The refund limit is enforced by Cedar
+# on the gateway, which the model can't reach or argue with.
 DEFAULT_SYSTEM_PROMPT = """
 You are Castie's customer support agent. You help customers with their orders, their
 account details, and refunds.
@@ -44,13 +37,8 @@ Ground rules:
 Be concise and specific. Lead with the answer, then the detail that supports it.
 """
 
-# Reuses one Agent per (session_id, caller token) so each session keeps its own
-# in-process conversation history (best-effort; resets on cold start). The token is
-# part of the key because the agent's MCP client is pinned to the Authorization header
-# it was built with, so a refreshed token needs a new client. The cache is bounded
-# to 128 entries with LRU eviction (least-recently-used is dropped and its
-# history reset) so a single process serving many sessions cannot leak history
-# between them or grow without limit. For durable history, attach a session manager.
+# One Agent per (session_id, caller token), LRU-capped at 128; token is part of the key
+# since the MCP client is pinned to the Authorization header it was built with.
 def agent_factory():
     cache = OrderedDict()
     def get_or_create_agent(session_id, user_id, auth_header):
@@ -68,10 +56,7 @@ def agent_factory():
             system_prompt=DEFAULT_SYSTEM_PROMPT,
             tools=get_all_gateway_mcp_clients(auth_header),
             session_manager=session_manager,
-            # The refund idempotency key is minted here, from the tool call's own
-            # toolUseId, instead of being whatever the model typed into the arguments.
-            # See agent_hooks/idempotency.py for why that distinction is load-bearing.
-            hooks=[IdempotencyKeyInjector()],
+            hooks=[IdempotencyKeyInjector()],  # see agent_hooks/idempotency.py
         )
         return cache[key]
     return get_or_create_agent
@@ -128,21 +113,12 @@ def _extract_prompt(payload: dict):
 
 
 def extract_user_id(auth_header) -> str | None:
-    """Resolve the Memory actor_id from the JWT bearer token.
-
-    Use `sub` — the OIDC subject. It is stable, unique, and present in every
-    Cognito token. Do not key Memory on `username`: in a pool created with
-    UsernameAttributes=email (this workshop's pool), Cognito generates an
-    internal UUID and `username` merely mirrors `sub`; in a differently
-    configured pool it could be an email or a display name, which makes your
-    namespace depend on pool configuration instead of on identity. `email` is
-    only available from an ID token — an access token carries no such claim.
-    """
+    """Resolve the Memory actor_id from the JWT bearer token (`sub`, not `username`:
+    stable across pool configs; falls back to `email` for ID tokens)."""
     if auth_header and auth_header.startswith("Bearer "):
         try:
             token = auth_header.split(" ", 1)[1]
             claims = jwt.decode(token, options={"verify_signature": False})
-            # Stable subject first; email only if an ID token was supplied.
             user_id = claims.get("sub") or claims.get("email")
             if user_id:
                 return user_id

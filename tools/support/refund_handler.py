@@ -1,18 +1,10 @@
-"""Gateway Lambda target for the `refund_customer` tool.
+"""Gateway Lambda target for the `refund_customer` tool (agentcore.json ->
+agentCoreGateways[0].targets[] "RefundCustomer").
 
-One tool, one Lambda, one gateway target: agentcore.json ->
-agentCoreGateways[0].targets[] -> name "RefundCustomer". Deployed as
-CastieCustomerSupport-RefundCustomer with its own CloudWatch log group.
-
-This Lambda enforces **no refund ceiling**. The $1,000 limit lives solely in the Cedar
-policy on the gateway, which rejects an over-limit call before this code runs -- so an
-observed denial is proof the policy fired, not a toss-up between two layers. What this
-Lambda does own is duplicate suppression: the idempotency key, so a retried call replays
-the stored decision instead of issuing a second payment.
-
-The three outcomes below are all *successful* tool calls returning a decision rather than
-errors. The agent needs the reason in order to relay it, and raising would flatten any of
-them into a generic failure the agent can only apologise for.
+No refund ceiling here by design -- the $1,000 limit is enforced solely by Cedar on the
+gateway, so a denial is provably that policy firing. This Lambda owns duplicate
+suppression only. The three outcomes below are successful tool calls returning a
+decision, not errors -- raising would flatten them into a generic failure.
 """
 
 import backend
@@ -37,11 +29,8 @@ def handler(args: dict) -> dict:
             "message": "No such order, so there is nothing to refund.",
         }
     except refund_store.RefundInProgress as exc:
-        # Another invocation holds this key and is still working. Deliberately *not* an
-        # ALLOW and *not* a DENY: the refund may yet succeed, and telling the agent
-        # either would have it report an outcome that has not happened. Telling it to
-        # wait is the only honest answer, and it is what stops a double payment when two
-        # deliveries of the same decision arrive at once.
+        # Not ALLOW or DENY: the refund may yet succeed, so telling the agent to wait is
+        # the only honest answer, and it's what stops a double payment on concurrent calls.
         return {
             "decision": "PENDING",
             "reason_code": "REFUND_IN_PROGRESS",
@@ -52,7 +41,6 @@ def handler(args: dict) -> dict:
             ),
         }
 
-    # `replayed` is the evidence for "a retry did not create a second refund" -- it says
-    # this response came from the ledger rather than from a fresh payment call.
-    # `provider_replayed` inside `record` says the same thing one layer further out.
+    # `replayed`: came from the ledger, not a fresh payment. `provider_replayed` in
+    # `record` says the same thing one layer further out.
     return {**record, "replayed": replayed}
